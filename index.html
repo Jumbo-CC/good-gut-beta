@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#faf7f3">
 <title>Good Gut · Your poop diary</title>
+<link rel="icon" type="image/svg+xml" href="app-icon.svg">
+<meta name="apple-mobile-web-app-title" content="Good Gut">
 <style>
 :root {
   color-scheme: light;
@@ -311,6 +313,18 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
 @media(max-width:370px){:root{--gutter:12px}.hero{padding-inline:15px}.hero-art{width:162px;height:128px}.date-trigger{gap:5px}.date-trigger .date-rest{font-size:.83rem}.date-context .mode .button{font-size:.7rem;padding-inline:7px}.checkin-grid{gap:4px}.checkin-chip{font-size:.75rem;gap:3px}.checkin-chip svg{width:19px;height:19px}.quick-grid{gap:4px}.quick-card strong{font-size:.69rem}.quick-card .glyph{width:29px;height:29px}.quick-card{min-height:76px;padding-inline:1px}.panel{padding:13px}.dialog-body{padding-inline:14px}.shape-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.stat{padding:10px 7px}.stat span{font-size:.73rem}.entry{gap:7px}.entry .meta{font-size:.8rem}.entry time{font-size:.72rem}}
 @media(min-width:481px){.shell{box-shadow:0 0 40px #3029250d}.nav{border-left:1px solid var(--line);border-right:1px solid var(--line)}}
 
+/* vNext: existing diary design tokens */
+.profile-switch{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 14px;padding:8px 12px;border:1px solid var(--line);border-radius:16px;background:var(--white);min-height:48px}
+.profile-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}
+.profile-switch .button{flex:none;min-height:44px}
+.profile-list{display:grid;gap:8px}
+.profile-option{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;min-height:52px;padding:12px;border:1px solid var(--line);background:var(--white);border-radius:14px;overflow-wrap:anywhere}
+.profile-option[aria-pressed=true]{background:var(--lilac);border-color:#bd9672}
+.profile-option span{min-width:0;overflow-wrap:anywhere}
+.batch-item{display:grid;gap:9px;padding:12px;border:1px solid var(--line);border-radius:15px;background:var(--white)}
+.batch-item-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.9rem;font-weight:800}
+.batch-item-head button{min-height:44px}
+#batch-items{display:grid;gap:10px}
 </style>
 </head>
 <body>
@@ -374,7 +388,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     {label:"Need water",tag:"Need water",art:`<path d="M12 2C9 7 4 12 4 16a8 8 0 0 0 16 0c0-4-5-9-8-14Z" fill="#e0ebec"/>`}
   ];
   const observations = ["Urgency", "Straining", "Incomplete", "Mucus", "Blood"];
-  const storageKey = "good-gut:v1";
+  const storageKey = (location.hostname==="jumbo-cc.github.io" && location.pathname.startsWith("/good-gut-beta/") && !location.pathname.includes("/preview/")) ? "good-gut:v1" : "good-gut:staging:v2";
   const app = document.querySelector("#app");
   const nav = document.querySelector("#nav");
   const dialog = document.querySelector("#dialog");
@@ -384,13 +398,13 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     ["trends", "Trends", "trends"], ["more", "Me", "more"]
   ];
   let storageAvailable = true;
-  let stored = { entries: [], sample: true };
+  let stored = { entries: [], profiles: [{id:"self",name:"Me"}], activeProfile:"self", sample: false };
   try {
     const saved = localStorage.getItem(storageKey);
     if (saved) {
       const parsed = JSON.parse(saved);
       if (!Array.isArray(parsed.entries)) throw new Error("Unrecognized diary data");
-      stored = parsed;
+      stored = normalizeDiary(parsed);
     }
   } catch {
     storageAvailable = false;
@@ -474,8 +488,30 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     }));
   }
 
-  function allEntries() {
-    return stored.sample ? sampleEntries(dayKey()) : stored.entries;
+  function normalizeDiary(data) {
+    const profiles = [{id:"self",name:"Me"}, ...(Array.isArray(data.profiles) ? data.profiles.filter(p=>p && typeof p.id==="string" && p.id!=="self" && typeof p.name==="string") : [])];
+    const activeProfile = profiles.some(p=>p.id===data.activeProfile) ? data.activeProfile : "self";
+    return {...data,profiles,activeProfile,sample:false};
+  }
+  function profileName() { return stored.profiles.find(p=>p.id===stored.activeProfile)?.name || "Me"; }
+  function personalEntries() { return stored.entries.filter(e=>(e.profileId || "self")===stored.activeProfile); }
+  function allEntries() { return stored.sample ? sampleEntries(dayKey()) : personalEntries(); }
+  function uniqueId() { return globalThis.crypto?.randomUUID?.() ?? (Date.now()+"-"+Math.random().toString(36).slice(2)); }
+  function profileSwitcher() {
+    return '<div class="profile-switch"><span class="profile-name">'+icon("more").replace('class="icon"','class="icon" style="display:inline-block;vertical-align:middle;margin-right:6px"')+escape(stored.sample?"Sample diary":profileName())+'</span><button class="button secondary" data-action="profiles">'+(stored.sample?"My diaries":"Switch diary")+'</button></div>';
+  }
+  function showProfiles() {
+    showDialog("Whose diary?", "Keep each person’s logs separate on this device.", '<div class="profile-list">'+stored.profiles.map(p=>'<button class="profile-option" type="button" data-profile="'+escape(p.id)+'" aria-pressed="'+(!stored.sample&&stored.activeProfile===p.id)+'"><span><strong>'+escape(p.name)+'</strong><br><small class="meta">'+(p.id==="self"?"Your diary":"Dependent diary")+'</small></span>'+(!stored.sample&&stored.activeProfile===p.id?"✓":icon("right"))+'</button>').join("")+'</div><div class="form-actions"><button class="button primary" data-action="new-profile">'+icon("plus")+' Add a dependent</button></div>');
+  }
+  function showProfileForm() {
+    showDialog("Add a dependent","Use a nickname for a baby or someone you care for.",'<form id="profile-form" class="form-grid"><label class="field"><span>Nickname</span><input name="nickname" required maxlength="40" placeholder="e.g. Little bean"></label><p id="profile-error" class="meta" role="alert" hidden></p><div class="form-actions"><button type="button" class="button ghost" data-action="profiles">Back</button><button type="submit" class="button primary">Create diary</button></div></form>');
+  }
+  function selectProfile(id) {
+    if(!stored.profiles.some(p=>p.id===id))return;
+    const ok=save({...stored,activeProfile:id,sample:false});
+    if(dialog.open)dialog.close();
+    selected=dayKey();month=monthStart(selected);render();
+    announce(ok?"Diary switched":"Diary switched for this session");
   }
 
   function entriesOn(date) {
@@ -706,13 +742,14 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
   }
 
   function renderSettings() {
-    const count = stored.entries.length;
+    const count = personalEntries().length;
     return `${header("Settings", "", modeControl())}
       <div class="settings">
+        <section class="panel"><div class="section-head"><h2>Diaries</h2></div><p class="meta">Track your own gut or keep separate diaries for the people you care for.</p><button class="button secondary" data-action="profiles">Manage diaries</button></section>
         <section class="panel">
           <div class="section-head"><h2>Your data</h2></div>
           <p class="meta">Your diary saves in this browser on this device. Reopen this same file in the same browser to see your entries. Clearing browser data can remove them.</p>
-          <button class="button secondary" data-action="export"${count === 0 ? " disabled" : ""}>${icon("download")} Export my diary as CSV</button>
+          <button class="button secondary" data-action="export"${count === 0 ? " disabled" : ""}>${icon("download")} Export selected diary as CSV</button>
           ${count === 0 ? '<p class="meta" style="margin:8px 0 0">Add a personal entry to enable export.</p>' : ""}
         </section>
         <section class="panel">
@@ -733,7 +770,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
       `<button data-page="${id}"${page === id ? ' aria-current="page"' : ""}>${icon(graphic)}${name}</button>`).join("");
     const notice = storageAvailable ? "" : '<p class="notice" role="status">Browser storage is unavailable. New entries last until this page closes. Export a CSV from Settings to keep a copy.</p>';
     const views = { today: renderToday, calendar: renderCalendar, trends: renderTrends, more: renderSettings };
-    app.innerHTML = notice + views[page]();
+    app.innerHTML = notice + profileSwitcher() + views[page]();
     if (page === "today") app.querySelector(".hero").append(document.querySelector("#hero-template").content.cloneNode(true));
   }
 
@@ -800,6 +837,12 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     return painField(entry);
   }
 
+  function batchItem(kind,entry,index,removable) {
+    return '<div class="batch-item"><div class="batch-item-head"><span class="batch-number">Item '+index+'</span>'+(removable?'<button type="button" class="button ghost" data-action="remove-batch" aria-label="Remove item">Remove</button>':'')+'</div>'+extraFields(kind,entry)+'</div>';
+  }
+  function batchFields(kind) {
+    return '<div id="batch-items">'+batchItem(kind,{},1,false)+'</div><button type="button" class="button secondary" data-action="add-batch">'+icon("plus")+' Add another '+(kind==="food"?"food":"medicine")+'</button><p class="meta">Items share the selected date, time and notes. Each is saved separately so you can edit it later.</p>';
+  }
   function showDialog(title, intro, content) {
     dialogBody.innerHTML = `<div class="dialog-header"><div><h2 id="dialog-title" tabindex="-1">${title}</h2>${intro ? `<p class="meta">${intro}</p>` : ""}</div>
       <button class="icon-button" type="button" data-action="close" aria-label="Close">${icon("close")}</button></div>${content}`;
@@ -808,16 +851,17 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
   }
 
   function showForm(kind, date = dayKey(), entry = {}) {
+    if(stored.sample){showProfiles();return;}
     const info = entriesByKind[kind];
     const title = entry.id ? `Edit ${info.label.toLowerCase()}` : info.action;
     let intro = kind === "poop" ? "Log the time and add any details you remember." : "";
-    if (stored.sample) intro = [intro, "Saving starts your personal diary."].filter(Boolean).join(" ");
+    intro = [intro, "Logging for "+escape(profileName())].filter(Boolean).join(" ");
     showDialog(title, intro, `<form class="form-grid" id="entry-form" data-kind="${kind}" data-id="${escape(entry.id || "")}">
       <div class="fields-two">
         <label class="field"><span>Date</span><input type="date" name="date" required min="1900-01-01" max="${dayKey()}" value="${entry.date || date}"${entry.checkin ? " readonly" : ""}></label>
         <label class="field"><span>Time</span><input type="time" name="time" required value="${entry.time || nowTime()}"></label>
       </div>
-      ${extraFields(kind, entry)}
+      ${!entry.id && (kind==="food"||kind==="medicine") ? batchFields(kind) : extraFields(kind, entry)}
       <label class="field"><span>Notes</span><textarea name="notes" rows="2" maxlength="1000" placeholder="Anything else you want to remember?">${escape(entry.notes || "")}</textarea></label>
       <p class="meta" id="form-error" role="alert" hidden></p>
       <div class="form-actions">
@@ -860,7 +904,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
 
   function exportDiary() {
     const columns = ["Date", "Time", "Category", "Name", "Poop shape type", "Color", "Size", "Stomach ache", "Symptoms", "Observations", "Water (mL)", "Food portion", "Medicine amount", "Notes"];
-    const rows = stored.entries.slice().sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`)).map(entry => [
+    const rows = personalEntries().slice().sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`)).map(entry => [
       entry.date, entry.time, entry.checkin ? "Daily check-in" : entriesByKind[entry.kind].label, entry.name, entry.shape, entry.color, entry.size,
       entry.pain, entry.tags?.join("; "), entry.flags?.join("; "), entry.amount, entry.portion, entry.dose, entry.notes
     ]);
@@ -889,14 +933,15 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
   }
 
   function toggleCheckin(tag) {
+    if (stored.sample){showProfiles();return;}
     if (!checkinOptions.some(option=>option.tag===tag)) return;
     const date = dayKey();
-    const previous = stored.entries.find(e=>e.date===date&&e.checkin);
+    const previous = personalEntries().find(e=>e.date===date&&e.checkin);
     let tags = [...(previous?.tags || [])];
     if(tags.includes(tag)) tags=tags.filter(t=>t!==tag);
     else tags.push(tag);
     const next = stored.entries.filter(e=>e.id!==previous?.id);
-    if(tags.length || previous?.pain || previous?.notes) next.push({...previous,id:previous?.id || (globalThis.crypto?.randomUUID?.() ?? `checkin-${Date.now()}`),kind:"symptom",checkin:true,date,time:nowTime(),tags});
+    if(tags.length || previous?.pain || previous?.notes) next.push({...previous,id:previous?.id || (globalThis.crypto?.randomUUID?.() ?? `checkin-${Date.now()}`),kind:"symptom",profileId:stored.activeProfile,checkin:true,date,time:nowTime(),tags});
     const canSave=save({...stored,entries:next,sample:false});
     render();
     focusControl("data-checkin", tag);
@@ -933,17 +978,32 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
       const found = allEntries().find(item => item.id === entry);
       if (found) showEntry(found);
     } else if (edit || remove) {
-      const found = stored.entries.find(item => item.id === (edit || remove));
+      const found = !stored.sample && personalEntries().find(item => item.id === (edit || remove));
       if (found && edit) showForm(found.kind, found.date, found);
       if (found && remove) confirmDeletion(found);
     } else if (confirmRemove) {
+      if(stored.sample || !personalEntries().some(item=>item.id===confirmRemove))return;
       const canSave = save({ ...stored, entries: stored.entries.filter(item => item.id !== confirmRemove) });
       dialog.close();
       render();
       document.querySelector("#view-title").focus({ preventScroll: true });
       announce(canSave ? "Entry deleted" : "Entry removed from this session");
+    } else if (button.dataset.profile) {
+      selectProfile(button.dataset.profile);
+    } else if (action === "profiles") {
+      showProfiles();
+    } else if (action === "new-profile") {
+      showProfileForm();
+    } else if (action === "add-batch") {
+      const items=button.form.querySelector("#batch-items");
+      if(items.children.length>=20){announce("Save these items before adding more");return;}
+      items.insertAdjacentHTML("beforeend",batchItem(button.form.dataset.kind,{},items.children.length+1,true));
+      items.lastElementChild.querySelector("input").focus();
+    } else if (action === "remove-batch") {
+      const items=button.form.querySelector("#batch-items");
+      if(items.children.length>1){button.closest(".batch-item").remove();Array.from(items.children).forEach((item,i)=>item.querySelector(".batch-number").textContent="Item "+(i+1));}
     } else if (shortcut) {
-      const field = button.form.elements.namedItem(shortcut);
+      const field = button.closest(".batch-item")?.querySelector('[name="'+shortcut+'"]') || button.form.elements.namedItem(shortcut);
       field.value = value;
       field.focus();
     } else if (action === "close") {
@@ -960,6 +1020,13 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
 
   document.addEventListener("submit", event => {
     const form = event.target;
+    if (form.id === "profile-form") {
+      event.preventDefault();
+      const name=String(new FormData(form).get("nickname")||"").trim();
+      if(!name||stored.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){const err=form.querySelector("#profile-error");err.hidden=false;err.textContent="Enter a unique nickname.";return;}
+      const id=uniqueId(); const ok=save({...stored,profiles:[...stored.profiles,{id,name}],activeProfile:id,sample:false});
+      dialog.close(); selected=dayKey();month=monthStart(selected);render();announce(ok?"Diary created":"Diary created for this session");return;
+    }
     if (form.id !== "entry-form") return;
     event.preventDefault();
     const { kind, id } = form.dataset;
@@ -967,7 +1034,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     const read = key => String(data.get(key) || "").trim();
     const entry = {
       id: id || (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`),
-      kind, date: read("date"), time: read("time"), notes: read("notes")
+      kind, profileId: stored.activeProfile, date: read("date"), time: read("time"), notes: read("notes")
     };
     if (kind === "water") entry.amount = Number(read("amount"));
     if (kind === "food") Object.assign(entry, { name: read("name"), portion: read("portion") });
@@ -978,7 +1045,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     if ((kind === "food" || kind === "medicine") && !entry.name) {
       feedback.textContent = "Enter a name to save this entry.";
       feedback.hidden = false;
-      form.elements.namedItem("name").focus();
+      form.querySelector('[name="name"]').focus();
       return;
     }
     if (kind === "symptom" && !entry.pain && !entry.tags.length && !entry.notes) {
@@ -986,29 +1053,40 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
       feedback.hidden = false;
       return;
     }
-    if (stored.entries.some(item=>item.id===id&&item.checkin)) entry.checkin=true;
+    if(stored.sample || (id && !personalEntries().some(item=>item.id===id)))return;
+    if (personalEntries().some(item=>item.id===id&&item.checkin)) entry.checkin=true;
+    let batch=[entry];
+    if(!id && (kind==="food"||kind==="medicine")){
+      const names=data.getAll("name").map(v=>String(v).trim());
+      const field=kind==="food"?"portion":"dose";
+      const amounts=data.getAll(field).map(v=>String(v).trim());
+      if(names.some(n=>!n)){feedback.textContent="Enter a name for each item.";feedback.hidden=false;return;}
+      batch=names.map((name,i)=>({...entry,id:i===0?entry.id:uniqueId(),name,[field]:amounts[i]||""}));
+    }
     const updated = stored.entries.filter(item => item.id !== entry.id);
-    const canSave = save({ entries: [...updated, entry], sample: false });
+    const canSave = save({ ...stored, entries: [...updated, ...batch], sample: false });
     dialog.close();
     if (page === "calendar" || entry.date !== dayKey()) navigate("calendar", entry.date);
     else render();
     if (page === "calendar" && !app.querySelector(`[data-entry="${entry.id}"]`)) focusControl("data-day", entry.date);
     const savedButton = app.querySelector(`[data-entry="${entry.id}"]`);
     if (savedButton) savedButton.focus({ preventScroll: true });
-    announce(canSave ? (id ? "Entry updated" : "Logged!") : "Logged for this session");
+    announce(canSave ? (id ? "Entry updated" : batch.length>1?batch.length+" entries logged!":"Logged!") : "Logged for this session");
   });
 
   window.addEventListener("storage", event => {
     if (event.key !== storageKey && event.key !== null) return;
     if (!event.newValue) {
-      stored = { entries: [], sample: false };
+      if(dialog.open)dialog.close();
+      stored = normalizeDiary({ entries: [] });
       render();
       return;
     }
     try {
       const latest = JSON.parse(event.newValue);
       if (Array.isArray(latest.entries)) {
-        stored = latest;
+        if(dialog.open)dialog.close();
+        stored = normalizeDiary(latest);
         render();
       }
     } catch { /* A partial update should not replace the visible diary. */ }
