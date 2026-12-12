@@ -327,6 +327,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
 .batch-item-head button{min-height:44px}
 #batch-items{display:grid;gap:10px}
 .nutrition-panel{margin-top:16px}.nutrition-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:12px 0}.nutrition-tile{min-width:0;padding:12px;border:1px solid var(--line);border-radius:15px;background:var(--bg)}.nutrition-tile strong{display:block;font-size:1.5rem;line-height:1.3;margin:4px 0}.nutrition-tile progress{width:100%;height:8px;accent-color:var(--purple);margin:8px 0}.nutrition-toggle{display:flex;align-items:center;gap:10px;min-height:44px}.nutrition-toggle input{width:20px;height:20px;accent-color:var(--purple)}.nutrition-extra summary{min-height:40px;display:list-item;line-height:40px;cursor:pointer;color:var(--purple-dark);font-weight:700}
+.nutrition-fields{grid-template-columns:repeat(var(--nutrition-columns,2),minmax(0,1fr))}.nutrition-extra summary{min-height:48px;line-height:1.35;padding-block:12px;overflow-wrap:anywhere}.nutrition-extra input,.nutrition-extra select{width:100%;min-width:0}.nutrition-tile{overflow-wrap:anywhere}.nutrition-tile p{margin-top:6px}.nutrition-toggle input{flex:none}.nutrition-panel .meta{line-height:1.5}.nutrition-extra [data-calc-status]:empty{display:none}.nutrition-extra a{display:inline-block;min-height:44px;align-content:center}.nutrition-extra [data-action="nutrition-calculate"]{min-height:48px}@media(max-width:370px){.nutrition-fields{grid-template-columns:minmax(0,1fr)}.nutrition-grid{grid-template-columns:repeat(auto-fit,minmax(112px,1fr))}}
 </style>
 </head>
 <body>
@@ -506,18 +507,18 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     if(!enabled().length)return "";
     return '<section class="panel nutrition-panel"><div class="section-head"><h2>'+heading+'</h2></div><div class="nutrition-grid">'+enabled().map(k=>{
       const t=nutritionTotal(entries,k),goal=grams(prefs()[k+"Goal"]);
-      return '<div class="nutrition-tile"><span class="meta">'+labelFor(k)+'</span><strong>'+(t.count?gramText(t.total)+' g':'—')+'</strong>'+(goal>0?'<progress aria-label="'+labelFor(k)+' toward personal goal" max="'+goal+'" value="'+Math.min(t.total,goal)+'"></progress><span class="meta">Goal: '+gramText(goal)+' g</span>':'')+'<p class="meta">'+t.count+' of '+t.foods+' foods logged</p></div>';
-    }).join("")+'</div><p class="meta">Totals include only recorded amounts.</p></section>';
+      return '<div class="nutrition-tile"><span class="meta">'+labelFor(k)+'</span><strong>'+(t.count?gramText(t.total)+' g':'—')+'</strong>'+(goal>0&&t.count?'<progress aria-label="'+labelFor(k)+' toward personal goal" max="'+goal+'" value="'+Math.min(t.total,goal)+'"></progress><span class="meta">Goal: '+gramText(goal)+' g</span>':'')+'<p class="meta">'+t.count+' of '+t.foods+' foods with amounts</p></div>';
+    }).join("")+'</div><p class="meta">Totals include only recorded amounts, not all food eaten.</p></section>';
   }
   function nutritionSettings(){
     if(stored.sample){showProfiles();return;}
     showDialog("Nutrition tracking","Optional for "+escape(profileName())+".",'<form id="nutrition-settings" class="form-grid">'+nutritionKeys.map(k=>'<div class="batch-item"><label class="nutrition-toggle"><input type="checkbox" name="'+k+'" '+(prefs()[k]?"checked":"")+'><strong>Track '+k+'</strong></label><label class="field"><span>Personal daily goal (g) · optional</span><input type="number" name="'+k+'Goal" min="0.1" max="10000" step="0.1" inputmode="decimal" value="'+(grams(prefs()[k+"Goal"])||"")+'" placeholder="No goal"></label></div>').join("")+'<p class="meta">Turning tracking off hides nutrition without deleting saved amounts. Set goals only if appropriate for this person.</p><div class="form-actions"><button type="button" class="button ghost" data-action="close">Cancel</button><button type="submit" class="button primary">Save preferences</button></div></form>');
   }
   const commonFoods=[{name:"Chia seeds (dry)",fiber:34.4,protein:16.5},{name:"Lentils (cooked)",fiber:7.9,protein:9}];
-  function calculateAmount(per,serving,eaten){const a=grams(per),b=grams(serving),c=grams(eaten);if(a===null||!(b>0)||!(c>0))return null;return grams(Math.round(a*c/b*10)/10);}
+  function calculateAmount(per,serving,eaten){const a=grams(per),b=grams(serving),c=grams(eaten);if(a===null||!(b>0)||!(c>0)||a>b)return null;return grams(Math.round(a*c/b*10)/10);}
   function nutritionFields(entry){
     if(!enabled().length)return "";
-    return '<details class="nutrition-extra"'+(enabled().some(k=>grams(entry[k+"Grams"])!==null)?" open":"")+'><summary>Nutrition · optional</summary><div class="form-grid"><div class="fields-two">'+enabled().map(k=>'<label class="field"><span>'+labelFor(k)+' (g)</span><input name="'+k+'Grams" type="number" inputmode="decimal" min="0" max="10000" step="0.1" value="'+(grams(entry[k+"Grams"])??"")+'" placeholder="Unknown"></label>').join("")+'</div><p class="meta">For the portion you ate. Blank means unknown; zero means none.</p><details><summary>Calculate from a food or label</summary><div class="form-grid"><label class="field"><span>Food</span><select data-nutrition-food><option value="custom">Nutrition label</option>'+commonFoods.map((f,i)=>'<option value="'+i+'">'+f.name+'</option>').join("")+'</select></label><div data-label-fields class="form-grid"><label class="field"><span>Serving weight (g)</span><input type="number" inputmode="decimal" data-serving step="any" min="0"></label>'+enabled().map(k=>'<label class="field"><span>'+labelFor(k)+' per serving (g)</span><input type="number" inputmode="decimal" data-per="'+k+'" step="any" min="0"></label>').join("")+'</div><label class="field"><span>Weight eaten (g)</span><input type="number" inputmode="decimal" data-eaten step="any" min="0"></label><button type="button" class="button secondary" data-action="nutrition-calculate">Calculate amounts</button><p class="meta" role="status" data-calc-status></p><a class="meta" href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">Common food estimates: USDA FoodData Central</a></div></details></div></details>';
+    return '<details class="nutrition-extra"'+(enabled().some(k=>grams(entry[k+"Grams"])!==null)?" open":"")+'><summary>Nutrition · optional</summary><div class="form-grid"><div class="fields-two nutrition-fields" style="--nutrition-columns:'+enabled().length+'">'+enabled().map(k=>'<label class="field"><span>'+labelFor(k)+' (g)</span><input name="'+k+'Grams" type="number" inputmode="decimal" min="0" max="10000" step="0.1" value="'+(grams(entry[k+"Grams"])??"")+'" placeholder="Unknown"></label>').join("")+'</div><p class="meta">For the portion you ate. Blank means unknown; zero means none.</p><details><summary>Calculate from a food or label</summary><div class="form-grid"><label class="field"><span>Food</span><select data-nutrition-food><option value="custom">Nutrition label</option>'+commonFoods.map((f,i)=>'<option value="'+i+'">'+f.name+'</option>').join("")+'</select></label><div data-label-fields class="form-grid"><label class="field"><span>Serving weight (g)</span><input type="text" inputmode="decimal" data-serving autocomplete="off"></label>'+enabled().map(k=>'<label class="field"><span>'+labelFor(k)+' per serving (g)</span><input type="text" inputmode="decimal" data-per="'+k+'" autocomplete="off"></label>').join("")+'</div><label class="field"><span>Weight eaten (g)</span><input type="text" inputmode="decimal" data-eaten autocomplete="off"></label><button type="button" class="button secondary" data-action="nutrition-calculate">Calculate amounts</button><p class="meta" role="status" data-calc-status></p><a class="meta" href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">Common food estimates: USDA FoodData Central</a></div></details></div></details>';
   }
   function applyNutrition(entry,data,i,previous){nutritionKeys.forEach(k=>{const field=k+"Grams",v=enabled().includes(k)?grams(data.getAll(field)[i]):grams(previous?.[field]);if(v!==null)entry[field]=v;});return entry;}
   function profileName() { return stored.profiles.find(p=>p.id===stored.activeProfile)?.name || "Me"; }
@@ -675,7 +676,6 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
             ${glyph(kind)}<span><strong>${entriesByKind[kind].label}</strong><small>${escape(descriptions[kind])}</small></span>
           </button>`).join("")}</div>
       </section>
-      ${nutritionSummary(entries,"Today’s nutrition")}
       <div class="lower">
         <section class="panel" aria-labelledby="journal-title">
           <div class="section-head"><h2 id="journal-title">Today’s log</h2><button class="link-button" data-page="calendar">View history</button></div>
@@ -686,7 +686,8 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
           <div class="week-grid">${week(today)}</div>
           ${legend()}
         </section>
-      </div>`;
+      </div>
+      ${nutritionSummary(entries,"Today’s nutrition")}`;
   }
 
   function renderCalendar() {
@@ -723,9 +724,9 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
           <div class="day-actions"${selected > dayKey() ? " hidden" : ""}>${Object.entries(entriesByKind).map(([kind, info]) =>
             `<button class="button secondary" data-add="${kind}" data-date="${selected}" aria-label="${info.action}">${icon("plus")}${info.label}</button>`).join("")}</div>
           ${timeline(entries)}
-          ${nutritionSummary(entries,"Daily nutrition")}
         </section>
-      </div>`;
+      </div>
+      ${nutritionSummary(entries,"Daily nutrition")}`;
   }
 
   function bar(label, count, peak, type = "") {
@@ -1033,11 +1034,11 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
       const section=button.closest(".nutrition-extra"),choice=section.querySelector("[data-nutrition-food]").value,eaten=section.querySelector("[data-eaten]").value,food=choice==="custom"?null:commonFoods[Number(choice)],status=section.querySelector("[data-calc-status]");
       const results=enabled().map(k=>[k,calculateAmount(food?food[k]:section.querySelector('[data-per="'+k+'"]').value,food?100:section.querySelector("[data-serving]").value,eaten)]);
       if(!results.some(([,v])=>v!==null)){status.textContent="Enter valid serving and portion amounts.";return;}
-      results.forEach(([k,v])=>{section.querySelector('[name="'+k+'Grams"]').value=v??"";});
+      results.forEach(([k,v])=>{if(v!==null)section.querySelector('[name="'+k+'Grams"]').value=v;});
       const row=section.closest(".batch-item")||button.form,name=row.querySelector('[name="name"]'),portion=row.querySelector('[name="portion"]');
       if(food&&!name.value.trim())name.value=food.name;
       if(!portion.value.trim())portion.value=eaten+" g";
-      status.textContent="Calculated for "+eaten+" g. Check against your food entry; amounts are editable.";
+      status.textContent="Calculated for "+eaten+" g"+(food?" of "+food.name:" from your label")+". Confirm this matches your food and portion. Amounts are editable.";
     } else if (action === "add-batch") {
       const items=button.form.querySelector("#batch-items");
       if(items.children.length>=20){announce("Save these items before adding more");return;}
