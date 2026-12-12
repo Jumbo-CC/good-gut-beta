@@ -326,6 +326,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
 .batch-item-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.9rem;font-weight:800}
 .batch-item-head button{min-height:44px}
 #batch-items{display:grid;gap:10px}
+.nutrition-panel{margin-top:16px}.nutrition-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin:12px 0}.nutrition-tile{min-width:0;padding:12px;border:1px solid var(--line);border-radius:15px;background:var(--bg)}.nutrition-tile strong{display:block;font-size:1.5rem;line-height:1.3;margin:4px 0}.nutrition-tile progress{width:100%;height:8px;accent-color:var(--purple);margin:8px 0}.nutrition-toggle{display:flex;align-items:center;gap:10px;min-height:44px}.nutrition-toggle input{width:20px;height:20px;accent-color:var(--purple)}.nutrition-extra summary{min-height:40px;display:list-item;line-height:40px;cursor:pointer;color:var(--purple-dark);font-weight:700}
 </style>
 </head>
 <body>
@@ -494,6 +495,31 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     const activeProfile = profiles.some(p=>p.id===data.activeProfile) ? data.activeProfile : "self";
     return {...data,profiles,activeProfile,sample:false};
   }
+  const nutritionKeys=["fiber","protein"];
+  const labelFor=k=>k==="fiber"?"Fiber":"Protein";
+  const prefs=()=>stored.sample?{}:(stored.nutrition?.[stored.activeProfile]||{});
+  const enabled=()=>nutritionKeys.filter(k=>prefs()[k]===true);
+  function grams(v){if(v==null||String(v).trim()==="")return null;const n=Number(v);return Number.isFinite(n)&&n>=0&&n<=10000?n:null;}
+  function gramText(n){return new Intl.NumberFormat(undefined,{maximumFractionDigits:1}).format(n);}
+  function nutritionTotal(entries,k){const foods=entries.filter(e=>e.kind==="food"),values=foods.map(e=>grams(e[k+"Grams"])).filter(v=>v!==null);return {total:values.reduce((a,b)=>a+b,0),count:values.length,foods:foods.length};}
+  function nutritionSummary(entries,heading){
+    if(!enabled().length)return "";
+    return '<section class="panel nutrition-panel"><div class="section-head"><h2>'+heading+'</h2></div><div class="nutrition-grid">'+enabled().map(k=>{
+      const t=nutritionTotal(entries,k),goal=grams(prefs()[k+"Goal"]);
+      return '<div class="nutrition-tile"><span class="meta">'+labelFor(k)+'</span><strong>'+(t.count?gramText(t.total)+' g':'—')+'</strong>'+(goal>0?'<progress aria-label="'+labelFor(k)+' toward personal goal" max="'+goal+'" value="'+Math.min(t.total,goal)+'"></progress><span class="meta">Goal: '+gramText(goal)+' g</span>':'')+'<p class="meta">'+t.count+' of '+t.foods+' foods logged</p></div>';
+    }).join("")+'</div><p class="meta">Totals include only recorded amounts.</p></section>';
+  }
+  function nutritionSettings(){
+    if(stored.sample){showProfiles();return;}
+    showDialog("Nutrition tracking","Optional for "+escape(profileName())+".",'<form id="nutrition-settings" class="form-grid">'+nutritionKeys.map(k=>'<div class="batch-item"><label class="nutrition-toggle"><input type="checkbox" name="'+k+'" '+(prefs()[k]?"checked":"")+'><strong>Track '+k+'</strong></label><label class="field"><span>Personal daily goal (g) · optional</span><input type="number" name="'+k+'Goal" min="0.1" max="10000" step="0.1" inputmode="decimal" value="'+(grams(prefs()[k+"Goal"])||"")+'" placeholder="No goal"></label></div>').join("")+'<p class="meta">Turning tracking off hides nutrition without deleting saved amounts. Set goals only if appropriate for this person.</p><div class="form-actions"><button type="button" class="button ghost" data-action="close">Cancel</button><button type="submit" class="button primary">Save preferences</button></div></form>');
+  }
+  const commonFoods=[{name:"Chia seeds (dry)",fiber:34.4,protein:16.5},{name:"Lentils (cooked)",fiber:7.9,protein:9}];
+  function calculateAmount(per,serving,eaten){const a=grams(per),b=grams(serving),c=grams(eaten);if(a===null||!(b>0)||!(c>0))return null;return grams(Math.round(a*c/b*10)/10);}
+  function nutritionFields(entry){
+    if(!enabled().length)return "";
+    return '<details class="nutrition-extra"'+(enabled().some(k=>grams(entry[k+"Grams"])!==null)?" open":"")+'><summary>Nutrition · optional</summary><div class="form-grid"><div class="fields-two">'+enabled().map(k=>'<label class="field"><span>'+labelFor(k)+' (g)</span><input name="'+k+'Grams" type="number" inputmode="decimal" min="0" max="10000" step="0.1" value="'+(grams(entry[k+"Grams"])??"")+'" placeholder="Unknown"></label>').join("")+'</div><p class="meta">For the portion you ate. Blank means unknown; zero means none.</p><details><summary>Calculate from a food or label</summary><div class="form-grid"><label class="field"><span>Food</span><select data-nutrition-food><option value="custom">Nutrition label</option>'+commonFoods.map((f,i)=>'<option value="'+i+'">'+f.name+'</option>').join("")+'</select></label><div data-label-fields class="form-grid"><label class="field"><span>Serving weight (g)</span><input type="number" inputmode="decimal" data-serving step="any" min="0"></label>'+enabled().map(k=>'<label class="field"><span>'+labelFor(k)+' per serving (g)</span><input type="number" inputmode="decimal" data-per="'+k+'" step="any" min="0"></label>').join("")+'</div><label class="field"><span>Weight eaten (g)</span><input type="number" inputmode="decimal" data-eaten step="any" min="0"></label><button type="button" class="button secondary" data-action="nutrition-calculate">Calculate amounts</button><p class="meta" role="status" data-calc-status></p><a class="meta" href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener noreferrer">Common food estimates: USDA FoodData Central</a></div></details></div></details>';
+  }
+  function applyNutrition(entry,data,i,previous){nutritionKeys.forEach(k=>{const field=k+"Grams",v=enabled().includes(k)?grams(data.getAll(field)[i]):grams(previous?.[field]);if(v!==null)entry[field]=v;});return entry;}
   function profileName() { return stored.profiles.find(p=>p.id===stored.activeProfile)?.name || "Me"; }
   function personalEntries() { return stored.entries.filter(e=>(e.profileId || "self")===stored.activeProfile); }
   function allEntries() { return stored.sample ? sampleEntries(dayKey()) : personalEntries(); }
@@ -649,6 +675,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
             ${glyph(kind)}<span><strong>${entriesByKind[kind].label}</strong><small>${escape(descriptions[kind])}</small></span>
           </button>`).join("")}</div>
       </section>
+      ${nutritionSummary(entries,"Today’s nutrition")}
       <div class="lower">
         <section class="panel" aria-labelledby="journal-title">
           <div class="section-head"><h2 id="journal-title">Today’s log</h2><button class="link-button" data-page="calendar">View history</button></div>
@@ -696,6 +723,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
           <div class="day-actions"${selected > dayKey() ? " hidden" : ""}>${Object.entries(entriesByKind).map(([kind, info]) =>
             `<button class="button secondary" data-add="${kind}" data-date="${selected}" aria-label="${info.action}">${icon("plus")}${info.label}</button>`).join("")}</div>
           ${timeline(entries)}
+          ${nutritionSummary(entries,"Daily nutrition")}
         </section>
       </div>`;
   }
@@ -747,6 +775,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     return `${header("Settings", "", modeControl())}
       <div class="settings">
         <section class="panel"><div class="section-head"><h2>Diaries</h2></div><p class="meta">Track your own gut or keep separate diaries for the people you care for.</p><button class="button secondary" data-action="profiles">Manage diaries</button></section>
+        <section class="panel"><div class="section-head"><h2>Optional tracking</h2></div><p class="meta">Fiber & protein · ${enabled().length ? enabled().map(labelFor).join(" and ")+" on" : "Off"}</p><button class="button secondary" data-action="nutrition-settings">Nutrition preferences</button></section>
         <section class="panel">
           <div class="section-head"><h2>Your data</h2></div>
           <p class="meta">Your diary saves in this browser on this device. Reopen this same file in the same browser to see your entries. Clearing browser data can remove them.</p>
@@ -828,7 +857,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     if (kind === "food") {
       return textField("name", "Food or fiber", entry.name, "e.g. oatmeal or chia seeds", true) +
         '<div class="choices" aria-label="Quick foods"><button type="button" class="button secondary" data-shortcut="name" data-value="Chia seeds">Chia seeds</button><button type="button" class="button secondary" data-shortcut="name" data-value="Oatmeal">Oatmeal</button></div>' +
-        textField("portion", "Portion", entry.portion, "e.g. 1 tbsp");
+        textField("portion", "Portion", entry.portion, "e.g. 1 tbsp") + nutritionFields(entry);
     }
     if (kind === "medicine") {
       return textField("name", "Medicine or supplement", entry.name, "Enter a name", true) +
@@ -879,6 +908,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
       ["Shape", entry.shape && `Type ${entry.shape} · ${shapeNames[Number(entry.shape) - 1]}`],
       ["Color", entry.color], ["Amount", entry.kind === "water" ? formatAmount(entry.amount) : entry.size],
       ["Portion", entry.portion], ["Amount taken", entry.dose],
+      ...enabled().map(k=>[labelFor(k),grams(entry[k+"Grams"])===null?"":gramText(entry[k+"Grams"])+" g"]),
       ["Stomach ache", entry.pain], ["Symptoms", entry.tags?.join(", ")],
       ["Observations", entry.flags?.join(", ")], ["Notes", entry.notes]
     ].filter(([, value]) => value);
@@ -909,6 +939,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
       entry.date, entry.time, entry.checkin ? "Daily check-in" : entriesByKind[entry.kind].label, entry.name, entry.shape, entry.color, entry.size,
       entry.pain, entry.tags?.join("; "), entry.flags?.join("; "), entry.amount, entry.portion, entry.dose, entry.notes
     ]);
+    if(enabled().length||personalEntries().some(e=>nutritionKeys.some(k=>grams(e[k+"Grams"])!==null))){columns.push("Fiber (g)","Protein (g)");const sorted=personalEntries().slice().sort((a,b)=>`${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));rows.forEach((row,i)=>row.push(grams(sorted[i].fiberGrams),grams(sorted[i].proteinGrams)));}
     const file = new Blob(["\ufeff", [columns, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(file);
     const link = document.createElement("a");
@@ -949,6 +980,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
     announce(canSave?"Check-in updated":"Check-in updated for this session");
   }
 
+  document.addEventListener("change",event=>{if(event.target.matches("[data-nutrition-food]"))event.target.closest(".nutrition-extra").querySelector("[data-label-fields]").hidden=event.target.value!=="custom";});
   document.addEventListener("click", event => {
     const button = event.target.closest("button");
     if (!button || button.disabled) return;
@@ -995,6 +1027,17 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
       showProfiles();
     } else if (action === "new-profile") {
       showProfileForm();
+    } else if(action==="nutrition-settings"){
+      nutritionSettings();
+    } else if(action==="nutrition-calculate"){
+      const section=button.closest(".nutrition-extra"),choice=section.querySelector("[data-nutrition-food]").value,eaten=section.querySelector("[data-eaten]").value,food=choice==="custom"?null:commonFoods[Number(choice)],status=section.querySelector("[data-calc-status]");
+      const results=enabled().map(k=>[k,calculateAmount(food?food[k]:section.querySelector('[data-per="'+k+'"]').value,food?100:section.querySelector("[data-serving]").value,eaten)]);
+      if(!results.some(([,v])=>v!==null)){status.textContent="Enter valid serving and portion amounts.";return;}
+      results.forEach(([k,v])=>{section.querySelector('[name="'+k+'Grams"]').value=v??"";});
+      const row=section.closest(".batch-item")||button.form,name=row.querySelector('[name="name"]'),portion=row.querySelector('[name="portion"]');
+      if(food&&!name.value.trim())name.value=food.name;
+      if(!portion.value.trim())portion.value=eaten+" g";
+      status.textContent="Calculated for "+eaten+" g. Check against your food entry; amounts are editable.";
     } else if (action === "add-batch") {
       const items=button.form.querySelector("#batch-items");
       if(items.children.length>=20){announce("Save these items before adding more");return;}
@@ -1027,6 +1070,12 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
       if(!name||stored.profiles.some(p=>p.name.toLowerCase()===name.toLowerCase())){const err=form.querySelector("#profile-error");err.hidden=false;err.textContent="Enter a unique nickname.";return;}
       const id=uniqueId(); const ok=save({...stored,profiles:[...stored.profiles,{id,name}],activeProfile:id,sample:false});
       dialog.close(); selected=dayKey();month=monthStart(selected);render();announce(ok?"Diary created":"Diary created for this session");return;
+    }
+    if(form.id==="nutrition-settings"){
+      event.preventDefault();if(stored.sample)return;const data=new FormData(form),next={};
+      nutritionKeys.forEach(k=>{next[k]=data.has(k);next[k+"Goal"]=grams(data.get(k+"Goal"));});
+      const ok=save({...stored,nutrition:{...stored.nutrition,[stored.activeProfile]:next}});
+      dialog.close();render();focusControl("data-action","nutrition-settings");announce(ok?"Nutrition preferences saved":"Preferences saved for this session");return;
     }
     if (form.id !== "entry-form") return;
     event.preventDefault();
@@ -1064,6 +1113,7 @@ dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:var(--ph
       if(names.some(n=>!n)){feedback.textContent="Enter a name for each item.";feedback.hidden=false;return;}
       batch=names.map((name,i)=>({...entry,id:i===0?entry.id:uniqueId(),name,[field]:amounts[i]||""}));
     }
+    if(kind==="food")batch=batch.map((item,i)=>applyNutrition(item,data,i,id?personalEntries().find(e=>e.id===id):null));
     const updated = stored.entries.filter(item => item.id !== entry.id);
     const canSave = save({ ...stored, entries: [...updated, ...batch], sample: false });
     dialog.close();
