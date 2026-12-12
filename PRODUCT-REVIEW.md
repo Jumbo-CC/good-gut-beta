@@ -22,3 +22,11 @@ Actual mobile layout, tap flows, export download, and home-screen installation s
 - [ ] Owner explicitly approves production release
 
 Do not merge or deploy without explicit approval. Do not record personal health information in this public repository.
+
+## Dec 11 nutrition review
+- Optional fiber/protein, per diary, off by default. Existing Today view remains intact; nutrition summary follows the primary diary sections.
+- Collapsible food nutrition details, manual amounts and portion calculator. Unknown is distinct from zero. No automatic goals.
+- Improved narrow-screen field layout, control sizing, readable labels, progress semantics and calculator validation (incomplete calculator input cannot invalidate regular food logging).
+- 15 simulated checks passed against the saved staging revision: default-off home, unchanged core layout, collapsed controls, calculator inputs, arithmetic, impossible label rejection, unknown vs zero, incomplete-data progress, historical summary, batch indexing, independent preferences, retained hidden data, dependent and sample isolation, legacy data.
+- Visual inspection and actual screen-reader/touch testing remain unverified: browser navigation blocked in the test environment. Built-in common food catalog limited to two examples; nutrition-label calculator supports other foods.
+- Production main verified unchanged. No merge/deployment to production.
